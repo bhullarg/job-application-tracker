@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus } from "lucide-react";
+import { Plus, Sparkles } from "lucide-react";
 import { Button } from "./ui/button";
 import {
   Dialog,
@@ -16,6 +16,7 @@ import { Input } from "./ui/input";
 import { Textarea } from "./ui/textarea";
 import { useState } from "react";
 import { createJobApplication } from "@/lib/actions/job-applications";
+import { parseJobPosting } from "@/lib/actions/parse-job-posting";
 
 interface CreateJobApplicationDialogProps {
   columnId: string;
@@ -39,6 +40,38 @@ export default function CreateJobApplicationDialog({
 }: CreateJobApplicationDialogProps) {
   const [open, setOpen] = useState<boolean>(false);
   const [formData, setFormData] = useState(INITIAL_FORM_DATA);
+  const [posting, setPosting] = useState("");
+  const [parsing, setParsing] = useState(false);
+  const [parseError, setParseError] = useState("");
+
+  async function handleFillFromPosting() {
+    setParseError("");
+    setParsing(true);
+    try {
+      const result = await parseJobPosting(posting);
+      if (result.error || !result.data) {
+        setParseError(result.error ?? "Couldn't read that posting.");
+        return;
+      }
+      const job = result.data;
+      // Only fill fields the posting had; keep anything already typed.
+      setFormData((prev) => ({
+        ...prev,
+        company: job.company || prev.company,
+        position: job.position || prev.position,
+        location: job.location || prev.location,
+        salary: job.salary || prev.salary,
+        jobUrl: job.jobUrl || prev.jobUrl,
+        tags: job.skills.length > 0 ? job.skills.join(", ") : prev.tags,
+        description: job.description || prev.description,
+      }));
+    } catch (err) {
+      console.error(err);
+      setParseError("Couldn't read that posting.");
+    } finally {
+      setParsing(false);
+    }
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -56,6 +89,8 @@ export default function CreateJobApplicationDialog({
 
       if (!result.error) {
         setFormData(INITIAL_FORM_DATA);
+        setPosting("");
+        setParseError("");
         setOpen(false);
       } else {
         console.error("Failed to create job: ", result.error);
@@ -83,6 +118,30 @@ export default function CreateJobApplicationDialog({
           <DialogDescription>Track a new job application</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={handleSubmit}>
+          <div className="space-y-2 rounded-md border border-dashed p-3">
+            <Label htmlFor="posting">Paste a job posting (optional)</Label>
+            <Textarea
+              id="posting"
+              rows={4}
+              placeholder="Paste the posting text and Claude fills in the fields below..."
+              value={posting}
+              onChange={(e) => setPosting(e.target.value)}
+            />
+            <div className="flex items-center gap-3">
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={parsing || posting.trim().length === 0}
+                onClick={handleFillFromPosting}
+              >
+                <Sparkles className="mr-2 h-4 w-4" />
+                {parsing ? "Reading..." : "Fill from posting"}
+              </Button>
+              {parseError && (
+                <p className="text-sm text-red-600">{parseError}</p>
+              )}
+            </div>
+          </div>
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
